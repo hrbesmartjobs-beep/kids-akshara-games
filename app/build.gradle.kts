@@ -65,6 +65,14 @@ kotlin {
     jvmToolchain(17)
 }
 
+// Print every test result in the CI log so PASS/FAIL can be verified there.
+tasks.withType<Test>().configureEach {
+    testLogging {
+        events("passed", "failed", "skipped")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2025.12.00")
     implementation(composeBom)
