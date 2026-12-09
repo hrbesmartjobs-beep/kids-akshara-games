@@ -41,6 +41,8 @@ import com.hrbesmartjobs.aksharakali.ui.KidsTheme
 import com.hrbesmartjobs.aksharakali.ui.LetterScreen
 import com.hrbesmartjobs.aksharakali.ui.MemoryLevelsScreen
 import com.hrbesmartjobs.aksharakali.ui.MemoryScreen
+import com.hrbesmartjobs.aksharakali.ui.QuizKind
+import com.hrbesmartjobs.aksharakali.ui.QuizScreen
 import com.hrbesmartjobs.aksharakali.ui.Sky
 import com.hrbesmartjobs.aksharakali.ui.story.FaceAdjustScreen
 import com.hrbesmartjobs.aksharakali.ui.story.ParentFaces
@@ -190,7 +192,17 @@ class MainActivity : ComponentActivity() {
                 onMemory = { route = ROUTE_MEMORY_LEVELS },
                 onCounting = { route = ROUTE_COUNT_LEVELS },
                 onStories = { route = ROUTE_STORIES },
+                onQuiz = { route = "$ROUTE_QUIZ_PREFIX${it.name}" },
             )
+
+            route.startsWith(ROUTE_QUIZ_PREFIX) -> {
+                val kind = QuizKind.entries.firstOrNull { it.name == route.removePrefix(ROUTE_QUIZ_PREFIX) }
+                if (kind == null) {
+                    LaunchedEffect(route) { route = ROUTE_HOME }
+                } else {
+                    QuizScreen(kind, sp, ::saveStars, goHome)
+                }
+            }
 
             route == ROUTE_STORIES -> StoryListScreen(
                 faces = faces,
@@ -316,6 +328,7 @@ class MainActivity : ComponentActivity() {
         const val ROUTE_COUNT_LEVELS = "count"
         const val ROUTE_COUNT_PREFIX = "count:"
         const val ROUTE_STORIES = "stories"
+        const val ROUTE_QUIZ_PREFIX = "quiz:"
         const val ROUTE_STORY_PREFIX = "story:"
         const val ROUTE_GATE = "parent_gate"
         const val ROUTE_PARENTS = "parents"

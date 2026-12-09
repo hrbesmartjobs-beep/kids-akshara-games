@@ -36,6 +36,7 @@ fun HomeScreen(
     onMemory: () -> Unit,
     onCounting: () -> Unit,
     onStories: () -> Unit,
+    onQuiz: (QuizKind) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -61,6 +62,11 @@ fun HomeScreen(
         BigButton("🃏 ഓർമ്മക്കളി\n(4–8 വയസ്സ്)", Grape, onMemory)
         Spacer(Modifier.height(16.dp))
         BigButton("🔢 എണ്ണക്കളി\n(5–8 വയസ്സ്)", Leaf, onCounting)
+        val quizColors = listOf(Color(0xFFFB8C00), Color(0xFF00897B), Color(0xFF5E35B1))
+        QuizKind.entries.forEachIndexed { i, kind ->
+            Spacer(Modifier.height(16.dp))
+            BigButton("${kind.emoji} ${kind.title}", quizColors[i % quizColors.size], { onQuiz(kind) })
+        }
 
         Spacer(Modifier.height(24.dp))
         if (voiceStatus == VoiceStatus.READY) {
