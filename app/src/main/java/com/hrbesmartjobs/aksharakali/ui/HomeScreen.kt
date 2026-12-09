@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,7 +29,9 @@ import com.hrbesmartjobs.aksharakali.audio.VoiceStatus
 fun HomeScreen(
     totalStars: Int,
     voiceStatus: VoiceStatus,
+    voiceDescription: String,
     onInstallVoice: () -> Unit,
+    onTestVoice: () -> Unit,
     onLetters: () -> Unit,
     onMemory: () -> Unit,
     onCounting: () -> Unit,
@@ -55,7 +58,29 @@ fun HomeScreen(
         BigButton("🃏 ഓർമ്മക്കളി\n(4–8 വയസ്സ്)", Grape, onMemory)
         Spacer(Modifier.height(16.dp))
         BigButton("🔢 എണ്ണക്കളി\n(5–8 വയസ്സ്)", Leaf, onCounting)
+
+        Spacer(Modifier.height(24.dp))
+        if (voiceStatus == VoiceStatus.READY) {
+            TextButton(onClick = onTestVoice) {
+                Text("🔊 ശബ്ദം പരിശോധിക്കാം", fontSize = 18.sp)
+            }
+        }
+        // Small technical line so a parent can report which voice the phone uses.
+        Text(
+            text = "ശബ്ദം: ${voiceStatusLabel(voiceStatus)}" +
+                if (voiceDescription.isNotBlank()) "\n$voiceDescription" else "",
+            fontSize = 12.sp,
+            color = Ink.copy(alpha = 0.6f),
+            textAlign = TextAlign.Center,
+        )
     }
+}
+
+private fun voiceStatusLabel(status: VoiceStatus): String = when (status) {
+    VoiceStatus.LOADING -> "തയ്യാറാകുന്നു…"
+    VoiceStatus.READY -> "മലയാളം ✅"
+    VoiceStatus.MISSING_MALAYALAM -> "മലയാളം voice ഇല്ല"
+    VoiceStatus.NO_ENGINE -> "ലഭ്യമല്ല"
 }
 
 @Composable

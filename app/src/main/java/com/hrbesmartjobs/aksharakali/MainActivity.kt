@@ -35,6 +35,7 @@ import com.hrbesmartjobs.aksharakali.ui.Sky
 class MainActivity : ComponentActivity() {
 
     private var voiceStatus by mutableStateOf(VoiceStatus.LOADING)
+    private var voiceDescription by mutableStateOf("")
     private var speaker by mutableStateOf<Speaker?>(null)
     private var totalStars by mutableIntStateOf(0)
     private lateinit var starStore: StarStore
@@ -44,7 +45,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         starStore = StarStore(this)
         totalStars = starStore.total()
-        speaker = Speaker(this) { voiceStatus = it }
+        speaker = newSpeaker()
 
         setContent {
             KidsTheme {
@@ -67,7 +68,7 @@ class MainActivity : ComponentActivity() {
         if (current != null && voiceStatus == VoiceStatus.MISSING_MALAYALAM) {
             current.shutdown()
             voiceStatus = VoiceStatus.LOADING
-            speaker = Speaker(this) { voiceStatus = it }
+            speaker = newSpeaker()
         }
     }
 
@@ -80,6 +81,17 @@ class MainActivity : ComponentActivity() {
         speaker?.shutdown()
         speaker = null
         super.onDestroy()
+    }
+
+    private fun newSpeaker(): Speaker {
+        var created: Speaker? = null
+        val s = Speaker(this) { status ->
+            voiceStatus = status
+            voiceDescription = created?.description.orEmpty()
+        }
+        created = s
+        voiceDescription = s.description
+        return s
     }
 
     private fun saveStars(stars: Int) {
@@ -99,6 +111,8 @@ class MainActivity : ComponentActivity() {
             route == ROUTE_HOME -> HomeScreen(
                 totalStars = totalStars,
                 voiceStatus = voiceStatus,
+                voiceDescription = voiceDescription,
+                onTestVoice = { sp.say("ആന. മാങ്ങ. പൂച്ച. ഒന്ന്, രണ്ട്, മൂന്ന്.") },
                 onInstallVoice = {
                     if (!Speaker.openVoiceInstall(this)) {
                         Toast.makeText(this, "ശബ്ദം install ചെയ്യാൻ കഴിഞ്ഞില്ല", Toast.LENGTH_LONG).show()
