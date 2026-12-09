@@ -35,6 +35,7 @@ fun HomeScreen(
     onLetters: () -> Unit,
     onMemory: () -> Unit,
     onCounting: () -> Unit,
+    onStories: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -53,6 +54,8 @@ fun HomeScreen(
             Spacer(Modifier.height(16.dp))
         }
 
+        BigButton("📖 കഥക്കളി\n(അച്ഛനും അമ്മയും കഥയിൽ!)", Berry, onStories)
+        Spacer(Modifier.height(16.dp))
         BigButton("🔤 അക്ഷരക്കളി\n(3–6 വയസ്സ്)", Ocean, onLetters)
         Spacer(Modifier.height(16.dp))
         BigButton("🃏 ഓർമ്മക്കളി\n(4–8 വയസ്സ്)", Grape, onMemory)

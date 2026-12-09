@@ -3,7 +3,10 @@ package com.hrbesmartjobs.aksharakali.audio
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.util.Log
 import java.util.Locale
@@ -25,6 +28,8 @@ class Speaker(context: Context, private val onStatus: (VoiceStatus) -> Unit) {
 
     private val appContext = context.applicationContext
     private var tts: TextToSpeech? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val doneCallbacks = java.util.concurrent.ConcurrentHashMap<String, () -> Unit>()
 
     var status: VoiceStatus = VoiceStatus.LOADING
         private set(value) {
@@ -53,6 +58,17 @@ class Speaker(context: Context, private val onStatus: (VoiceStatus) -> Unit) {
             status = VoiceStatus.NO_ENGINE
             return
         }
+        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) = Unit
+            override fun onDone(utteranceId: String?) = finish(utteranceId)
+            @Deprecated("Deprecated in Android API")
+            override fun onError(utteranceId: String?) = finish(utteranceId)
+            override fun onError(utteranceId: String?, errorCode: Int) = finish(utteranceId)
+            override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                // Interrupted by a newer say()/stop(): drop the callback, don't advance.
+                if (utteranceId != null) doneCallbacks.remove(utteranceId)
+            }
+        })
         status = try {
             if (selectMalayalamVoice(engine)) {
                 engine.setSpeechRate(0.85f) // a little slower for small children
@@ -97,15 +113,38 @@ class Speaker(context: Context, private val onStatus: (VoiceStatus) -> Unit) {
 
     /** Speaks [text], interrupting anything currently being said. Silent if no Malayalam voice. */
     fun say(text: String) {
-        if (status != VoiceStatus.READY) return
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "utt-${System.nanoTime()}")
+        say(text, onDone = null)
+    }
+
+    /**
+     * Speaks [text]; [onDone] runs on the main thread when it finishes normally.
+     * Returns false (and never calls [onDone]) if nothing could be spoken,
+     * so the caller can fall back to a timer.
+     */
+    fun say(text: String, onDone: (() -> Unit)?): Boolean {
+        val engine = tts
+        if (status != VoiceStatus.READY || engine == null) return false
+        doneCallbacks.clear()
+        val id = "utt-${System.nanoTime()}"
+        if (onDone != null) doneCallbacks[id] = onDone
+        val ok = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.SUCCESS
+        if (!ok) doneCallbacks.remove(id)
+        return ok
+    }
+
+    private fun finish(utteranceId: String?) {
+        val cb = utteranceId?.let { doneCallbacks.remove(it) } ?: return
+        mainHandler.post(cb)
     }
 
     fun stop() {
+        doneCallbacks.clear()
         tts?.stop()
     }
 
     fun shutdown() {
+        doneCallbacks.clear()
+        mainHandler.removeCallbacksAndMessages(null)
         tts?.stop()
         tts?.shutdown()
         tts = null

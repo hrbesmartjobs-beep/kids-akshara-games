@@ -1,9 +1,13 @@
 package com.hrbesmartjobs.aksharakali
 
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
@@ -15,14 +19,21 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import com.hrbesmartjobs.aksharakali.audio.Speaker
 import com.hrbesmartjobs.aksharakali.audio.VoiceStatus
 import com.hrbesmartjobs.aksharakali.game.CountingLevel
 import com.hrbesmartjobs.aksharakali.game.MemoryGame
 import com.hrbesmartjobs.aksharakali.game.StarStore
+import com.hrbesmartjobs.aksharakali.story.CropCircle
+import com.hrbesmartjobs.aksharakali.story.ParentPhotos
+import com.hrbesmartjobs.aksharakali.story.Role
+import com.hrbesmartjobs.aksharakali.story.StoryLibrary
 import com.hrbesmartjobs.aksharakali.ui.CountingLevelsScreen
 import com.hrbesmartjobs.aksharakali.ui.CountingScreen
 import com.hrbesmartjobs.aksharakali.ui.HomeScreen
@@ -31,6 +42,18 @@ import com.hrbesmartjobs.aksharakali.ui.LetterScreen
 import com.hrbesmartjobs.aksharakali.ui.MemoryLevelsScreen
 import com.hrbesmartjobs.aksharakali.ui.MemoryScreen
 import com.hrbesmartjobs.aksharakali.ui.Sky
+import com.hrbesmartjobs.aksharakali.ui.story.FaceAdjustScreen
+import com.hrbesmartjobs.aksharakali.ui.story.ParentFaces
+import com.hrbesmartjobs.aksharakali.ui.story.ParentGateScreen
+import com.hrbesmartjobs.aksharakali.ui.story.ParentSetupScreen
+import com.hrbesmartjobs.aksharakali.ui.story.StoryListScreen
+import com.hrbesmartjobs.aksharakali.ui.story.StoryPlayerScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** A photo the parent just picked, waiting for face adjustment. */
+private class FaceEdit(val role: Role, val photo: Bitmap, val initial: CropCircle)
 
 class MainActivity : ComponentActivity() {
 
@@ -39,6 +62,9 @@ class MainActivity : ComponentActivity() {
     private var speaker by mutableStateOf<Speaker?>(null)
     private var totalStars by mutableIntStateOf(0)
     private lateinit var starStore: StarStore
+    private var faces by mutableStateOf(ParentFaces())
+    private var editing by mutableStateOf<FaceEdit?>(null)
+    private var photoBusy by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -98,14 +124,56 @@ class MainActivity : ComponentActivity() {
         totalStars = starStore.add(stars)
     }
 
+    private suspend fun loadFaces(): ParentFaces = withContext(Dispatchers.IO) {
+        ParentFaces(
+            father = ParentPhotos.loadFace(this@MainActivity, Role.FATHER)?.asImageBitmap(),
+            mother = ParentPhotos.loadFace(this@MainActivity, Role.MOTHER)?.asImageBitmap(),
+        )
+    }
+
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+
     @Composable
     private fun App() {
         // Screen route kept as a simple string so it survives rotation.
         var route by rememberSaveable { mutableStateOf(ROUTE_HOME) }
+        var pickingRole by rememberSaveable { mutableStateOf<String?>(null) }
+        val scope = rememberCoroutineScope()
         val sp = speaker ?: return
         val goHome = { route = ROUTE_HOME }
 
-        if (route != ROUTE_HOME) BackHandler(onBack = goHome)
+        LaunchedEffect(Unit) { faces = loadFaces() }
+
+        val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            val role = pickingRole?.let { name -> Role.entries.firstOrNull { it.name == name } }
+            pickingRole = null
+            if (uri == null || role == null) return@rememberLauncherForActivityResult
+            photoBusy = true
+            scope.launch {
+                val edit = withContext(Dispatchers.Default) {
+                    ParentPhotos.decodeForEditing(this@MainActivity, uri)?.let { bmp ->
+                        FaceEdit(role, bmp, ParentPhotos.detectFace(bmp))
+                    }
+                }
+                photoBusy = false
+                if (edit == null) {
+                    toast("ഫോട്ടോ തുറക്കാൻ കഴിഞ്ഞില്ല")
+                } else {
+                    editing = edit
+                    route = ROUTE_FACE
+                }
+            }
+        }
+
+        if (route != ROUTE_HOME) {
+            BackHandler {
+                route = when {
+                    route == ROUTE_FACE -> { editing = null; ROUTE_PARENTS }
+                    route == ROUTE_GATE || route == ROUTE_PARENTS || route.startsWith(ROUTE_STORY_PREFIX) -> ROUTE_STORIES
+                    else -> ROUTE_HOME
+                }
+            }
+        }
 
         when {
             route == ROUTE_HOME -> HomeScreen(
@@ -121,7 +189,82 @@ class MainActivity : ComponentActivity() {
                 onLetters = { route = ROUTE_LETTERS },
                 onMemory = { route = ROUTE_MEMORY_LEVELS },
                 onCounting = { route = ROUTE_COUNT_LEVELS },
+                onStories = { route = ROUTE_STORIES },
             )
+
+            route == ROUTE_STORIES -> StoryListScreen(
+                faces = faces,
+                onOpen = { route = "$ROUTE_STORY_PREFIX${it.id}" },
+                onParents = { route = ROUTE_GATE },
+                onHome = goHome,
+            )
+
+            route.startsWith(ROUTE_STORY_PREFIX) -> {
+                val story = StoryLibrary.byId(route.removePrefix(ROUTE_STORY_PREFIX))
+                if (story == null) {
+                    LaunchedEffect(route) { route = ROUTE_STORIES }
+                } else {
+                    StoryPlayerScreen(
+                        story = story,
+                        faces = faces,
+                        speaker = sp,
+                        onFinished = { saveStars(1) },
+                        onBack = { route = ROUTE_STORIES },
+                    )
+                }
+            }
+
+            route == ROUTE_GATE -> ParentGateScreen(
+                onPass = { route = ROUTE_PARENTS },
+                onCancel = { route = ROUTE_STORIES },
+            )
+
+            route == ROUTE_PARENTS -> ParentSetupScreen(
+                faces = faces,
+                busy = photoBusy,
+                onPick = { role ->
+                    pickingRole = role.name
+                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                },
+                onDelete = { role ->
+                    scope.launch {
+                        val ok = withContext(Dispatchers.IO) { ParentPhotos.delete(this@MainActivity, role) }
+                        if (!ok) toast("ഫോട്ടോ നീക്കം ചെയ്യാൻ കഴിഞ്ഞില്ല")
+                        faces = loadFaces()
+                    }
+                },
+                onBack = { route = ROUTE_STORIES },
+            )
+
+            route == ROUTE_FACE -> {
+                val edit = editing
+                if (edit == null) {
+                    LaunchedEffect(route) { route = ROUTE_PARENTS }
+                } else {
+                    val image = remember(edit) { edit.photo.asImageBitmap() }
+                    FaceAdjustScreen(
+                        role = edit.role,
+                        photo = image,
+                        initial = edit.initial,
+                        onAuto = { ParentPhotos.detectFace(edit.photo) },
+                        onSave = { crop ->
+                            scope.launch {
+                                val ok = withContext(Dispatchers.IO) {
+                                    ParentPhotos.saveFace(this@MainActivity, edit.role, edit.photo, crop)
+                                }
+                                if (!ok) toast("ഫോട്ടോ സേവ് ചെയ്യാൻ കഴിഞ്ഞില്ല")
+                                faces = loadFaces()
+                                editing = null
+                                route = ROUTE_PARENTS
+                            }
+                        },
+                        onCancel = {
+                            editing = null
+                            route = ROUTE_PARENTS
+                        },
+                    )
+                }
+            }
 
             route == ROUTE_LETTERS -> LetterScreen(sp, ::saveStars, goHome)
 
@@ -172,5 +315,10 @@ class MainActivity : ComponentActivity() {
         const val ROUTE_MEMORY_PREFIX = "memory:"
         const val ROUTE_COUNT_LEVELS = "count"
         const val ROUTE_COUNT_PREFIX = "count:"
+        const val ROUTE_STORIES = "stories"
+        const val ROUTE_STORY_PREFIX = "story:"
+        const val ROUTE_GATE = "parent_gate"
+        const val ROUTE_PARENTS = "parents"
+        const val ROUTE_FACE = "face"
     }
 }
